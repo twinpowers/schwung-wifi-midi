@@ -198,6 +198,35 @@ ADVERTISE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 IP_CHECK_S = 5.0
 
 
+SWITCH_SETTINGS = '/data/UserData/schwung/shadow_config.json'
+SWITCH_CONFIG = '/data/UserData/schwung/config/wifi_midi.json'
+SWITCH_POLL_S = 2.0
+
+
+def switch_on():
+    """The WiFi MIDI switch: True, False, or None when nothing says.
+
+    Schwung's Config page wins, then this module's own config file, exactly as
+    start.py reads them - so a Move that never touched the page behaves the same
+    way it did at boot. An unreadable config is not a reason to drop a session.
+    """
+    def load(path):
+        try:
+            with open(path) as handle:
+                value = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    settings = load(SWITCH_SETTINGS)
+    if settings is not None and 'wifi_midi_enabled' in settings:
+        return bool(settings['wifi_midi_enabled'])
+    config = load(SWITCH_CONFIG)
+    if config is not None:
+        return bool(config.get('enabled'))
+    return None
+
+
 def local_ip():
     """Our own address, found without putting a packet on the wire."""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -802,8 +831,20 @@ def main():
     write_status()
     last_status = time.monotonic()
 
+    # With no module on screen, nothing else ever notices the switch: it is the
+    # off button for the session itself. Off means BY to the peer, withdraw the
+    # listing, and out - the boot launcher starts a fresh one when it is on.
+    last_switch_check = time.monotonic()
+
     while not stopping:
         now = time.monotonic()
+        if now - last_switch_check >= SWITCH_POLL_S:
+            last_switch_check = now
+            if switch_on() is False:
+                print('bridge: WiFi MIDI switched off; ending the session',
+                      file=sys.stderr)
+                stopping.append('switch')
+                break
         sender.tick(now)
         if advertiser is not None:
             advertiser.tick(now)

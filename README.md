@@ -99,6 +99,17 @@ if [ -f "$WIFI_MIDI_START" ]; then
 fi
 ```
 
+### Switching it off ends the session
+
+With no module on screen, nothing else would ever notice the switch, so the
+daemon watches it itself: every two seconds it re-reads `wifi_midi_enabled`
+(then `wifi_midi.json`) and, when it reads **off**, it sends `BY` to the peer,
+withdraws the Bonjour listing with a TTL-0 goodbye (hosts drop `Ableton-Move`
+from their list at once rather than when the record expires), clears its
+heartbeat and exits — usually within a couple of seconds of the tap. Turning it
+back on does not start a session by itself; the next boot, or the next module
+that wants one, does.
+
 ## The four Signal Chain tracks
 
 A module never sees the notes a Move track plays — the track plays into the

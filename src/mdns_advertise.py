@@ -18,6 +18,7 @@ that selects us in its network MIDI list reaches a real responder.
 Runs until stdin closes, so the caller controls its lifetime by holding the pipe.
 """
 import select
+import signal
 import socket
 import struct
 import sys
@@ -102,20 +103,38 @@ class Advertiser:
         self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.iface))
 
-    def records(self):
+    def records(self, ttl=TTL):
         # Every record needs its owner name in front of type/class/ttl/rdata.
         ptr_data = enc(self.instance)
         ptr = (enc(self.service)
-               + struct.pack('!HHIH', TYPE_PTR, 1, TTL, len(ptr_data)) + ptr_data)
+               + struct.pack('!HHIH', TYPE_PTR, 1, ttl, len(ptr_data)) + ptr_data)
         srv_data = struct.pack('!HHH', 0, 0, self.port) + enc(self.host)
         srv = (enc(self.instance)
-               + struct.pack('!HHIH', TYPE_SRV, 0x8001, TTL, len(srv_data)) + srv_data)
+               + struct.pack('!HHIH', TYPE_SRV, 0x8001, ttl, len(srv_data)) + srv_data)
         txt = (enc(self.instance)
-               + struct.pack('!HHIH', TYPE_TXT, 0x8001, TTL, 1) + b'\x00')
+               + struct.pack('!HHIH', TYPE_TXT, 0x8001, ttl, 1) + b'\x00')
         a_data = socket.inet_aton(self.ip)
         a = (enc(self.host)
-             + struct.pack('!HHIH', TYPE_A, 0x8001, TTL, len(a_data)) + a_data)
+             + struct.pack('!HHIH', TYPE_A, 0x8001, ttl, len(a_data)) + a_data)
         return ptr, srv, txt, a
+
+    def goodbye(self):
+        """Withdraw the records now, instead of letting the TTL run out.
+
+        RFC 6762 goodbye: the same records with TTL 0. Without this, stopping
+        only means nobody answers further queries - hosts keep showing the Move
+        in their network MIDI list for the rest of the TTL (75 minutes here).
+        Sent twice, because a lost goodbye is a listing that lingers anyway.
+        """
+        try:
+            ptr, srv, txt, a = self.records(ttl=0)
+            header = struct.pack('!HHHHHH', 0, 0x8400, 0, 1, 0, 3)
+            packet = header + ptr + srv + txt + a
+            for _ in range(2):
+                self.sock.sendto(packet, (GROUP, PORT))
+                time.sleep(0.1)
+        except OSError:
+            pass   # the network went away first; nothing to withdraw
 
     def answer(self, questions):
         ptr, srv, txt, a = self.records()
@@ -162,6 +181,7 @@ class Advertiser:
             if sys.stdin in readable:
                 # The module closes our stdin to stop advertising.
                 if not sys.stdin.readline():
+                    self.goodbye()
                     return
                 continue
             data, addr = self.sock.recvfrom(9000)
@@ -190,4 +210,14 @@ if __name__ == '__main__':
     host = args[2] if len(args) > 2 else 'move'
     ip = args[3] if len(args) > 3 else '192.168.4.76'
     iface = args[4] if len(args) > 4 else None
-    Advertiser(instance, port, host, ip, iface).run()
+    advertiser = Advertiser(instance, port, host, ip, iface)
+
+    # The bridge closes our stdin and then terminates us; both paths have to
+    # leave the listing withdrawn rather than merely unanswered.
+    def bye(signum, frame):
+        advertiser.goodbye()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, bye)
+    signal.signal(signal.SIGINT, bye)
+    advertiser.run()
