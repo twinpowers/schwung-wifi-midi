@@ -80,7 +80,7 @@ function check(name, ok, detail = '') {
   else { console.log(`   FAIL ${name} ${detail}`); failures.push(name); }
 }
 
-const SOURCE = '/data/UserData/schwung/modules/overtake/control';
+const SOURCE = '/data/UserData/schwung/modules/tools/wifi-midi';
 const SHARED = '/data/UserData/schwung/shared/wifi_midi';
 const LIB_LOG = '/data/UserData/schwung/config/wifi_midi.log';
 
@@ -125,8 +125,6 @@ check('installing again leaves the entry script byte-identical', files.get(ENTRY
 check('installing again does not duplicate the hook',
   (files.get(ENTRY).match(/wifi_midi\/start\.py/g) || []).length === 1, files.get(ENTRY));
 /* A script whose exec line was rewritten must be left alone. */
-files.set('/data/UserData/schwung/weird-entry.sh', '#!/bin/sh\necho hi\n');
-const weirdBefore = files.get('/data/UserData/schwung/weird-entry.sh');
 check('a script with no anchor is left alone',
   (files.set(ENTRY, '#!/bin/sh\necho hi\n'), api.install(SOURCE), files.get(ENTRY) === '#!/bin/sh\necho hi\n'), files.get(ENTRY));
 files.set(ENTRY, hooked);

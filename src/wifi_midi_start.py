@@ -12,6 +12,9 @@ Nothing is started when:
 * WiFi MIDI is switched off in Schwung's Config page (or, when that page has
   never set the switch, in wifi_midi.json).
 
+In both cases a heartbeat left behind by a reboot or a crash is removed, so
+the module does not read a session that is not there.
+
 Running it again while a session is up is harmless: the bridge's --client mode
 probes the socket first and only starts a daemon when none answers.
 """
