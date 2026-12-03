@@ -4,7 +4,8 @@
 WiFi MIDI belongs to the Move, not to whichever module happens to be open: a
 peer that has picked "Ableton-Move" should keep its connection when no module
 is loaded at all. So the session is started once at boot, from Schwung's entry
-script, and modules attach to it as clients (see wifi_midi.mjs).
+script - or from the launcher of a standalone host (dAVEBOx SA), which never
+runs that script - and modules attach to it as clients (see wifi_midi.mjs).
 
 Nothing is started when:
 
@@ -24,12 +25,19 @@ import os
 import subprocess
 import sys
 
+# Where this module and its daemon live: every host reads them from here.
 SCHWUNG = '/data/UserData/schwung'
+# The host whose switch decides whether a session starts. A standalone host
+# (dAVEBOx SA) runs its own tree and has its own Config page, and its launcher
+# passes that root in; the stock boot gets the module's own tree.
+ROOT = (os.environ.get('WIFI_MIDI_ROOT') or '').rstrip('/') or SCHWUNG
 BRIDGE = os.path.join(SCHWUNG, 'shared', 'wifi_midi', 'rtp_midi_bridge.py')
-SETTINGS = os.path.join(SCHWUNG, 'shadow_config.json')
+SETTINGS = os.path.join(ROOT, 'shadow_config.json')
 CONFIG = os.path.join(SCHWUNG, 'config', 'wifi_midi.json')
 SOCKET = '/tmp/schwung-wifi-midi.sock'
-STATUS = os.path.join(SCHWUNG, 'config', 'wifi_midi_status.json')
+# Every tree on the Move gets the heartbeat, so a stale one is cleared from all
+# of them when the session is off.
+HOST_ROOTS = (SCHWUNG, '/data/UserData/daveboxSA')
 LISTEN_PORT = 5006
 DEFAULT_PORT = 5004
 DEFAULT_NAME = 'Ableton-Move'
@@ -80,20 +88,26 @@ def running_bridge(pid):
         return False
 
 
+def status_paths():
+    return [os.path.join(root, 'config', 'wifi_midi_status.json')
+            for root in HOST_ROOTS if os.path.isdir(os.path.join(root, 'shared'))]
+
+
 def clear_stale_status():
-    """Drop a heartbeat left behind by a reboot or a crash.
+    """Drop a heartbeat left behind by a reboot or a crash, in every tree.
 
     Nothing is going to overwrite it: with the switch off no daemon starts, so
     the module would keep reading a heartbeat that says a session is open when
     none exists. Only a live bridge keeps its file.
     """
-    status = load(STATUS)
-    if status.get('pid') and running_bridge(status['pid']):
-        return
-    try:
-        os.unlink(STATUS)
-    except OSError:
-        pass
+    for path in status_paths():
+        status = load(path)
+        if status.get('pid') and running_bridge(status['pid']):
+            continue
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 
 def main():
@@ -109,8 +123,10 @@ def main():
                '--serve', host, str(port), name, str(LISTEN_PORT)]
     try:
         # --client exits as soon as its stdin closes; the daemon it starts (or
-        # finds) is detached and keeps the session after that.
-        subprocess.run(command, stdin=subprocess.DEVNULL, timeout=20)
+        # finds) is detached and keeps the session after that. It inherits the
+        # root, so its own switch poll looks at the page this host shows.
+        subprocess.run(command, stdin=subprocess.DEVNULL, timeout=20,
+                       env=dict(os.environ, WIFI_MIDI_ROOT=ROOT))
     except (OSError, subprocess.SubprocessError) as error:
         print('wifi midi: cannot start the session: %s' % error, file=sys.stderr)
         return 1

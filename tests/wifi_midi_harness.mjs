@@ -35,7 +35,12 @@ function beat(pid, ageSeconds = 0) {
   }));
 }
 
+/* The environment a host gives its modules. dAVEBOx exports DBX_DIR, and that
+ * is the only way the library can tell the two Schwung trees apart. */
+const env = {};
+
 const std = {
+  getenv(key) { return env[key]; },
   popen(command) {
     const child = {
       command,
@@ -70,7 +75,7 @@ const patched = source
     'const createToggle=(label,o)=>({label,type:"toggle",...o}); const createValue=(label,o)=>({label,type:"value",...o});')
   .replace(/^import \* as std from 'std';$/m, 'const std = globalThis.__std;')
   .replace(/^export /gm, '')
-  + '\nreturn { config, install, seed, tick, send, start, stop, detach, ensure, restart, statusText, items, isLive, save };';
+  + '\nreturn { config, install, seed, tick, send, start, stop, detach, ensure, restart, statusText, items, isLive, save, currentRoot, hostRoots };';
 
 const api = new Function('globalThis', patched)(globalThis);
 
@@ -310,6 +315,77 @@ beat(9999, 600);
 check('a dead session reports Dead', api.statusText() === 'Dead', api.statusText());
 check('the log stayed bounded', (files.get(LIB_LOG) || '').split('\n').filter(Boolean).length <= 82,
   String((files.get(LIB_LOG) || '').split('\n').filter(Boolean).length));
+
+/* --- dAVEBOx SA: a second Schwung tree on the same Move --------------------- */
+/* The standalone host ships its own tree, boots its own launcher and reads its
+ * own Config page. It must get the module listed, a hook that starts the
+ * session, and its own switch - while the session itself stays one. */
+console.log('scenario: dAVEBOx SA (standalone host)');
+
+const DBX = '/data/UserData/daveboxSA';
+const DBX_SCHEMA = `${DBX}/shared/settings-schema.json`;
+const DBX_SETTINGS = `${DBX}/shadow_config.json`;
+const DBX_LAUNCH = `${DBX}/launch-standalone.sh`;
+const DBX_LAUNCH_ORIGINAL = '#!/bin/bash\nBINARY="$1"\nif [ -z "$BINARY" ]; then\n    exit 1\nfi\n\n'
+  + "setsid bash -c 'echo \"$BINARY\"' _ \"$BINARY\" &\n";
+
+files.set(DBX_SCHEMA, '[]');
+files.set(DBX_LAUNCH, DBX_LAUNCH_ORIGINAL);
+env.DBX_DIR = DBX;
+files.set('/data/UserData/schwung/shadow_config.json', JSON.stringify({ wifi_midi_enabled: true, wifi_midi_port: 5004 }));
+
+check('both Schwung trees are recognised as hosts',
+  api.hostRoots().join(',') === `/data/UserData/schwung,${DBX}`, api.hostRoots().join(','));
+check('the running host is the standalone tree', api.currentRoot() === DBX, api.currentRoot());
+/* The rows follow the last settings read, which the periodic check does. */
+for (let i = 0; i < 31; i++) api.tick();
+check("the other tree's switch is not this host's setting", api.items()[0].readOnly !== true,
+  JSON.stringify(api.items().map((r) => [r.label, !!r.readOnly])));
+
+const spawnsBeforeDbx = popens.length;
+api.install(SOURCE);
+const dbxSchema = JSON.parse(files.get(DBX_SCHEMA));
+check('the Network MIDI rows are added to the standalone Config page',
+  dbxSchema.some((g) => g.id === 'network_midi' && g.items.some((i) => i.key === 'wifi_midi_enabled')),
+  JSON.stringify(dbxSchema));
+check('the tool is listed in the standalone tree',
+  popens.some((p) => p.command.includes(`ln -sfn ${SOURCE} ${DBX}/modules/tools/wifi-midi`)),
+  JSON.stringify(popens.slice(spawnsBeforeDbx).map((p) => p.command)));
+check('the chain effect is published into the standalone chain tree',
+  popens.some((p) => p.command.includes(`${DBX}/modules/midi_fx/wifi-midi`)
+    && p.command.includes('cp -f')),
+  JSON.stringify(popens.slice(spawnsBeforeDbx).map((p) => p.command)));
+const dbxLaunch = files.get(DBX_LAUNCH) || '';
+check('the standalone launcher starts the session',
+  dbxLaunch.includes(`WIFI_MIDI_ROOT="${DBX}"`) && dbxLaunch.includes('wifi_midi/start.py'), dbxLaunch);
+check('the launch hook runs before the launcher detaches',
+  dbxLaunch.indexOf('wifi_midi/start.py') < dbxLaunch.indexOf("setsid bash -c '"), dbxLaunch);
+check('the standalone launcher is backed up first',
+  files.get(`${DBX_LAUNCH}.bak`) === DBX_LAUNCH_ORIGINAL, files.get(`${DBX_LAUNCH}.bak`));
+api.install(SOURCE);
+check('installing again leaves one hook in the standalone launcher',
+  (files.get(DBX_LAUNCH).match(/wifi_midi\/start\.py/g) || []).length === 1, files.get(DBX_LAUNCH));
+check('and the stock boot script keeps exactly one',
+  (files.get(ENTRY).match(/wifi_midi\/start\.py/g) || []).length === 1, files.get(ENTRY));
+
+/* The session is the device's, so the heartbeat stays in the tree the module
+ * was installed into and a module in the other tree reads the same one. */
+api.start();
+api.tick();
+check('the client carries the running host root',
+  clients().pop().command.includes(`WIFI_MIDI_ROOT=${DBX}`), clients().pop().command);
+check('the shared heartbeat is what the standalone host reads',
+  api.statusText() === 'Live', api.statusText());
+
+/* The standalone Config page owns the standalone host's switch. */
+files.set(DBX_SETTINGS, JSON.stringify({ wifi_midi_enabled: false, wifi_midi_port: 5004 }));
+for (let i = 0; i < 31; i++) api.tick();
+check('turning it off on the standalone Config page stops the session', !api.isLive());
+check("and the rows then follow the host's own page", api.items()[0].readOnly === true,
+  JSON.stringify(api.items().map((r) => [r.label, !!r.readOnly])));
+files.set(DBX_SETTINGS, JSON.stringify({ wifi_midi_enabled: true, wifi_midi_port: 5004 }));
+for (let i = 0; i < 31; i++) api.tick();
+check('turning it back on brings the session up again', api.isLive());
 
 if (failures.length) {
   console.log('FAILED: ' + failures.join(', '));

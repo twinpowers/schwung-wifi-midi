@@ -26,11 +26,29 @@
 import { createToggle, createValue } from '/data/UserData/schwung/shared/menu_items.mjs';
 import * as std from 'std';
 
+/*
+ * There can be more than one Schwung tree on a Move. dAVEBOx SA is the
+ * standalone host: it ships its own copy of the host binary with its own
+ * shared/, config/ and modules/, booted straight from the launcher instead of
+ * schwung-entry.sh. A module that only knows one tree is invisible to it - not
+ * listed, no Config rows, and nothing to start the session - so the pieces a
+ * host owns are installed into every tree that is there.
+ *
+ * The peer, the socket and this module's own state do NOT multiply: they
+ * belong to the Move, and both hosts read them from the tree the module was
+ * installed into.
+ */
+export const STOCK_ROOT = '/data/UserData/schwung';
+export const DAVEBOX_ROOT = '/data/UserData/daveboxSA';
+/* The tree this module was installed into: the module, the daemon, the config
+ * and the heartbeat all live here, whichever host is running. */
+export const STATE_ROOT = STOCK_ROOT;
+
 /* Where the shared copy lives, for every module to import. */
-export const SHARED_DIR = '/data/UserData/schwung/shared/wifi_midi';
-export const SHARED_JS = '/data/UserData/schwung/shared/wifi_midi.mjs';
+export const SHARED_DIR = STATE_ROOT + '/shared/wifi_midi';
+export const SHARED_JS = STATE_ROOT + '/shared/wifi_midi.mjs';
 /* One config for the whole device, so every module sees the same peer. */
-export const CONFIG_PATH = '/data/UserData/schwung/config/wifi_midi.json';
+export const CONFIG_PATH = STATE_ROOT + '/config/wifi_midi.json';
 export const SOCKET_PATH = '/tmp/schwung-wifi-midi.sock';
 /* The port published in the SRV record: the daemon listens here (data +1). */
 export const LISTEN_PORT = 5006;
@@ -42,21 +60,59 @@ const ADVERTISE_PY = SHARED_DIR + '/mdns_advertise.py';
 /* Started by Schwung's boot script, so the session exists before any module.
  * Publish it with the rest: the module is what installs the shared tree. */
 const START_PY = SHARED_DIR + '/start.py';
-/* Where Signal Chain looks for a MIDI FX. The effect ships inside this module
- * but has to live in the chain's own tree, so install() copies it there. */
-const CHAIN_FX_MODULE_DIR = '/data/UserData/schwung/modules/midi_fx/wifi-midi';
 /* Schwung starts its sidecars from this script before exec'ing MoveOriginal.
  * The session has to exist before any module opens, so install() adds a hook
  * here - once, and only if the script has the exec line it is anchored to. */
-const ENTRY_SCRIPT = '/data/UserData/schwung/schwung-entry.sh';
+const ENTRY_NAME = '/schwung-entry.sh';
 const ENTRY_ANCHOR = 'exec env LD_PRELOAD=schwung-shim.so /opt/move/MoveOriginal';
+/* A standalone host never runs that script: its session starts from the
+ * launcher below, which is the only hook such a host offers. */
+const LAUNCH_NAME = '/launch-standalone.sh';
+const LAUNCH_ANCHOR = "setsid bash -c '";
 const ENTRY_MARK = 'wifi_midi/start.py';
+/* A tree that can host modules, judged by the settings page every host ships. */
+function isHostRoot(root) {
+    if (typeof host_file_exists !== 'function') return root === STOCK_ROOT;
+    try {
+        return !!host_file_exists(root + '/shared/settings-schema.json');
+    } catch (e) {
+        return false;
+    }
+}
+
+/** Every Schwung tree on this Move, the installed one first. */
+export function hostRoots() {
+    const found = [STOCK_ROOT, DAVEBOX_ROOT].filter(isHostRoot);
+    return found.length ? found : [STOCK_ROOT];
+}
+
+/*
+ * The tree of the host running this module. dAVEBOx exports DBX_DIR to
+ * everything it starts, which is the only way a module can tell the two apart:
+ * the imports above are absolute and work under either host.
+ */
+export function currentRoot() {
+    let fromEnv = '';
+    if (typeof std.getenv === 'function') {
+        try { fromEnv = String(std.getenv('DBX_DIR') || '').trim(); } catch (e) { fromEnv = ''; }
+    }
+    fromEnv = fromEnv.replace(/\/+$/, '');
+    const roots = hostRoots();
+    return fromEnv && roots.indexOf(fromEnv) >= 0 ? fromEnv : roots[0];
+}
+
+/* What a single host owns: its settings page, its switch and its module trees. */
+function settingsPath(root) { return root + '/shadow_config.json'; }
+function schemaPath(root) { return root + '/shared/settings-schema.json'; }
+function chainFxDir(root) { return root + '/modules/midi_fx/wifi-midi'; }
+function toolDir(root) { return root + '/modules/tools/wifi-midi'; }
+
 /* The daemon's lock file is in /tmp, which the host's file API does not expose
  * to a module. What a module can read is this heartbeat under /data, so that -
  * not the pid file - is how the UI learns the session is up. Reading the lock
  * file here made every check see a dead session: the status sat on Idle while a
  * healthy daemon was carrying notes, and each check spawned another client. */
-const STATUS_PATH = '/data/UserData/schwung/config/wifi_midi_status.json';
+const STATUS_PATH = STATE_ROOT + '/config/wifi_midi_status.json';
 /* The daemon rewrites the heartbeat every 10 s; allow for a missed round. */
 const HEARTBEAT_STALE_S = 30;
 const PYTHON = '/usr/bin/python3';
@@ -77,16 +133,15 @@ const OWNER_CHECK_TICKS = 30;
 const RETRY_TICKS = 120;
 
 /* Bump when the module glue changes in a way the log must be able to prove. */
-const BUILD_TAG = 'v7';
+const BUILD_TAG = 'v8';
 
 const HEX = [];
 for (let i = 0; i < 256; i++) HEX.push((i < 16 ? '0' : '') + i.toString(16));
 
-/* Schwung's own settings store. The web Config page (move.local:7700/config)
- * writes it from the schema group install() adds, so the switch and the peer
- * port can be set with every other device setting instead of inside a module. */
-export const SCHWUNG_SETTINGS = '/data/UserData/schwung/shadow_config.json';
-export const SCHEMA_PATH = '/data/UserData/schwung/shared/settings-schema.json';
+/* Schwung's own settings store, of the host that is running. Its web Config
+ * page (move.local:7700/config) writes it from the schema group install()
+ * adds, so the switch and the peer port can be set with every other device
+ * setting instead of inside a module. */
 const SCHEMA_GROUP = 'network_midi';
 
 let cfg = null;
@@ -166,14 +221,17 @@ function readConfigFile() {
     return out;
 }
 
-/* What Schwung's Config page says. Only the keys it actually sets win, so a
- * Move that never touched that page keeps using this module's own values. */
+/* What the running host's Config page says. Only the keys it actually sets
+ * win, so a Move that never touched that page keeps using this module's own
+ * values - and the other host's switch is never consulted, because it is not
+ * a setting anybody changed while this host was running. */
 function readSchwungSettings() {
     const out = {};
     if (typeof host_file_exists !== 'function' || typeof host_read_file !== 'function') return out;
+    const path = settingsPath(currentRoot());
     try {
-        if (!host_file_exists(SCHWUNG_SETTINGS)) return out;
-        const parsed = JSON.parse(host_read_file(SCHWUNG_SETTINGS) || '{}');
+        if (!host_file_exists(path)) return out;
+        const parsed = JSON.parse(host_read_file(path) || '{}');
         if (typeof parsed.wifi_midi_enabled === 'boolean') out.enabled = parsed.wifi_midi_enabled ? 1 : 0;
         const port = Math.round(Number(parsed.wifi_midi_port));
         if (Number.isFinite(port) && port > 0) out.port = Math.min(Math.max(port, 1), 65534);
@@ -248,16 +306,18 @@ function publishFile(source, target) {
 }
 
 /*
- * Put the Network MIDI group on Schwung's Config page, where every other device
+ * Put the Network MIDI group on a host's Config page, where every other device
  * setting lives. Additive and idempotent: the group is appended once, and a
  * host update that replaces settings-schema.json gets it back on the next load.
+ * Every tree gets it, so the page looks the same under both hosts.
  */
-function ensureSchemaGroup() {
+function ensureSchemaGroup(root) {
     if (typeof host_file_exists !== 'function' || typeof host_read_file !== 'function'
         || typeof host_write_file !== 'function') return false;
+    const path = schemaPath(root);
     try {
-        if (!host_file_exists(SCHEMA_PATH)) return false;
-        const schema = JSON.parse(host_read_file(SCHEMA_PATH) || '[]');
+        if (!host_file_exists(path)) return false;
+        const schema = JSON.parse(host_read_file(path) || '[]');
         if (!Array.isArray(schema)) return false;
         if (schema.some((group) => group && group.id === SCHEMA_GROUP)) return true;
         schema.push({
@@ -268,7 +328,7 @@ function ensureSchemaGroup() {
                 { key: 'wifi_midi_port', label: 'Peer Port', type: 'int', min: 1024, max: 65534, step: 1 }
             ]
         });
-        host_write_file(SCHEMA_PATH, JSON.stringify(schema, null, 2) + '\n');
+        host_write_file(path, JSON.stringify(schema, null, 2) + '\n');
         return true;
     } catch (e) {
         return false;
@@ -283,16 +343,31 @@ function ensureSchemaGroup() {
 /* The chain effect is a native dsp.so, and the host's file API is text-only —
  * a binary read comes back mangled — so this copy is one shell command. It is
  * the same popen the daemon restart uses and the only exec install needs. */
-function publishChainFx(sourceDir) {
+function publishChainFx(sourceDir, root) {
     const from = sourceDir + '/midi_fx/wifi-midi';
+    const to = chainFxDir(root);
     if (typeof host_file_exists === 'function') {
         try { if (!host_file_exists(from + '/dsp.so')) return 'not packaged'; } catch (e) { /* try anyway */ }
     }
     if (typeof host_ensure_dir === 'function') {
-        try { host_ensure_dir(CHAIN_FX_MODULE_DIR); } catch (e) { /* already there */ }
+        try { host_ensure_dir(to); } catch (e) { /* already there */ }
     }
-    const copied = runShell(`cp -f ${from}/dsp.so ${from}/module.json ${from}/help.json ${CHAIN_FX_MODULE_DIR}/`);
+    const copied = runShell(`cp -f ${from}/dsp.so ${from}/module.json ${from}/help.json ${to}/`);
     return copied ? 'ok' : 'failed';
+}
+
+/*
+ * List the module in a host's own tools tree. Schwung scans
+ * <root>/modules/tools, so a tree this module was not installed into has to be
+ * given a link to it - which is exactly how dAVEBOx gets every other tool.
+ */
+function ensureToolLink(root, sourceDir) {
+    const target = toolDir(root);
+    if (target === sourceDir) return 'self';
+    if (typeof host_file_exists === 'function') {
+        try { if (host_file_exists(target + '/module.json')) return 'present'; } catch (e) { /* make it */ }
+    }
+    return runShell(`ln -sfn ${sourceDir} ${target}`) ? 'linked' : 'failed';
 }
 
 /* The block is plain sh, guarded on the launcher existing, so it does nothing
@@ -308,38 +383,80 @@ function bootHookBlock() {
         + 'fi\n\n';
 }
 
-/* Add the hook if it is missing. Idempotent by the marker, and it refuses to
- * touch a script whose exec line it cannot find rather than guessing where the
- * block belongs - this is the file the Move boots through. */
-function ensureBootHook() {
+/* The same start for a standalone host: it boots its own tree, so the hook
+ * above never runs. It goes in at top level, before the launcher detaches, and
+ * names the tree whose switch it reads. */
+function launchHookBlock(root) {
+    return '# Shared WiFi MIDI session: a standalone host runs its own tree and never\n'
+        + '# executes schwung-entry.sh, so the device session is started here\n'
+        + '# instead. It reads the switch of the tree below, does nothing when WiFi\n'
+        + '# MIDI is off, and only starts a daemon when none answers.\n'
+        + `WIFI_MIDI_ROOT="${root}"\n`
+        + `WIFI_MIDI_START="${START_PY}"\n`
+        + 'if [ -f "$WIFI_MIDI_START" ]; then\n'
+        + '    WIFI_MIDI_ROOT="$WIFI_MIDI_ROOT" /usr/bin/python3 "$WIFI_MIDI_START" '
+        + '>>"$WIFI_MIDI_ROOT/wifi_midi-launch.log" 2>&1 &\n'
+        + 'fi\n\n';
+}
+
+/* Add the hook to Schwung's boot script. Idempotent by the marker, and it
+ * refuses to touch a script whose exec line it cannot find rather than guessing
+ * where the block belongs - this is the file the Move boots through. */
+function ensureEntryHook(root) {
+    const scriptPath = root + ENTRY_NAME;
     if (typeof host_read_file !== 'function' || typeof host_write_file !== 'function') return 'no file api';
     let script = '';
-    try { script = host_read_file(ENTRY_SCRIPT) || ''; } catch (e) { return 'no entry script'; }
+    try { script = host_read_file(scriptPath) || ''; } catch (e) { return 'no entry script'; }
     if (!script) return 'no entry script';
     if (script.indexOf(ENTRY_MARK) >= 0) return 'present';
     const anchor = script.lastIndexOf(ENTRY_ANCHOR);
     if (anchor < 0) return 'no exec anchor';
     /* Written once, so the host edit can always be undone. */
     try {
-        const backup = ENTRY_SCRIPT + '.bak';
+        const backup = scriptPath + '.bak';
         if (typeof host_file_exists === 'function' && !host_file_exists(backup)) {
             host_write_file(backup, script);
         }
     } catch (e) { /* the hook matters more than the backup */ }
     const patched = script.slice(0, anchor) + bootHookBlock() + script.slice(anchor);
     try {
-        return host_write_file(ENTRY_SCRIPT, patched) ? 'added' : 'write failed';
+        return host_write_file(scriptPath, patched) ? 'added' : 'write failed';
+    } catch (e) {
+        return 'write failed';
+    }
+}
+
+/* The standalone host's only hook: the launcher its sessions start through. */
+function ensureLaunchHook(root) {
+    const scriptPath = root + LAUNCH_NAME;
+    if (typeof host_read_file !== 'function' || typeof host_write_file !== 'function') return 'no file api';
+    let script = '';
+    try { script = host_read_file(scriptPath) || ''; } catch (e) { return 'no launcher'; }
+    if (!script) return 'no launcher';
+    if (script.indexOf(ENTRY_MARK) >= 0) return 'present';
+    const anchor = script.lastIndexOf(LAUNCH_ANCHOR);
+    if (anchor < 0) return 'no launch anchor';
+    try {
+        const backup = scriptPath + '.bak';
+        if (typeof host_file_exists === 'function' && !host_file_exists(backup)) {
+            host_write_file(backup, script);
+        }
+    } catch (e) { /* the hook matters more than the backup */ }
+    const patched = script.slice(0, anchor) + launchHookBlock(root) + script.slice(anchor);
+    try {
+        return host_write_file(scriptPath, patched) ? 'added' : 'write failed';
     } catch (e) {
         return 'write failed';
     }
 }
 
 export function install(sourceDir) {
-    ensureSchemaGroup();
     if (!sourceDir) {
         logLine('install: no source dir');
         return false;
     }
+    const roots = hostRoots();
+    const schemas = roots.filter((root) => ensureSchemaGroup(root)).length;
     if (typeof host_ensure_dir === 'function') {
         try { host_ensure_dir(SHARED_DIR); } catch (e) { /* already there */ }
     }
@@ -353,10 +470,13 @@ export function install(sourceDir) {
      * caches an imported module keeps running the old file, and that is
      * indistinguishable from a code bug without it. */
     /* The four tracks reach WiFi MIDI through this effect, so a normal install
-     * has to put it in the chain's tree as well as publish the daemon. */
-    const chain = publishChainFx(sourceDir);
-    const boot = ensureBootHook();
-    logLine(`install ${copied.filter(Boolean).length}/4 ${BUILD_TAG} ${capsText()} chain=${chain} boot=${boot}`);
+     * has to put it in the chain's tree as well as publish the daemon - and the
+     * chain of every host has its own tree. */
+    const chain = roots.map((root) => publishChainFx(sourceDir, root)).join(',');
+    const listed = roots.map((root) => ensureToolLink(root, sourceDir)).join(',');
+    const boot = roots.map((root) => ensureEntryHook(root) + '/' + ensureLaunchHook(root)).join(',');
+    logLine(`install ${copied.filter(Boolean).length}/4 ${BUILD_TAG} ${capsText()} roots=${roots.length}`
+        + ` schema=${schemas} chain=${chain} listed=${listed} boot=${boot}`);
     logLine(beatText());
     return copied.every(Boolean);
 }
@@ -459,7 +579,10 @@ function debugEnabled() {
 function spawnClient() {
     if (typeof std.popen !== 'function') return false;
     const host = isValidIpv4(config().host) ? config().host : '-';
-    const command = shell(`${debugEnabled() ? 'RTP_DEBUG=1 ' : ''}exec ${PYTHON} ${BRIDGE_PY} `
+    /* The daemon inherits the root of the host that started it, so its switch
+     * poll looks at the page the user can actually see. */
+    const command = shell(`WIFI_MIDI_ROOT=${currentRoot()} ${debugEnabled() ? 'RTP_DEBUG=1 ' : ''}`
+        + `exec ${PYTHON} ${BRIDGE_PY} `
         + `--client ${SOCKET_PATH} --serve ${host} ${peerPort()} ${instanceName()} ${LISTEN_PORT} `
         + `2>>${CLIENT_LOG}`);
     try {
@@ -473,7 +596,7 @@ function spawnClient() {
         logLine('client spawn returned no handle');
         return false;
     }
-    logLine(`client up: host=${host} port=${peerPort()} name=${instanceName()}`);
+    logLine(`client up: root=${currentRoot()} host=${host} port=${peerPort()} name=${instanceName()}`);
     return true;
 }
 

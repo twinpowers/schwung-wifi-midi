@@ -99,6 +99,43 @@ if [ -f "$WIFI_MIDI_START" ]; then
 fi
 ```
 
+### dAVEBOx SA (the standalone host)
+
+dAVEBOx runs its own Schwung tree (`/data/UserData/daveboxSA`): its own host
+binary, its own `shared/`, `config/` and `modules/`, booted from its launcher
+instead of `schwung-entry.sh`. A module that only knows one tree is invisible
+there, so a normal install also sets the same package up in that tree:
+
+| What | Where |
+|------|-------|
+| the tool | a link at `daveboxSA/modules/tools/wifi-midi` |
+| the Config rows | `daveboxSA/shared/settings-schema.json` |
+| the chain effect | `daveboxSA/modules/midi_fx/wifi-midi/` |
+| the start hook | `daveboxSA/launch-standalone.sh` (backup kept as `.bak`) |
+
+The session itself is still one: the daemon, `/tmp/schwung-wifi-midi.sock` and
+`config/wifi_midi.json` stay in the tree the module was installed into, and the
+heartbeat is written into every tree present so a module in either host reads
+the same session. Only the switch is per host — each tree's Config page governs
+the host that is running — and the client carries its tree with it
+(`WIFI_MIDI_ROOT`), so the daemon polls the page the user can actually see.
+
+There is no boot script to hook in a standalone host, so the hook goes into the
+launcher its sessions start through, at top level, before it detaches:
+
+```sh
+WIFI_MIDI_ROOT="/data/UserData/daveboxSA"
+WIFI_MIDI_START="/data/UserData/schwung/shared/wifi_midi/start.py"
+if [ -f "$WIFI_MIDI_START" ]; then
+    WIFI_MIDI_ROOT="$WIFI_MIDI_ROOT" /usr/bin/python3 "$WIFI_MIDI_START" >>"$WIFI_MIDI_ROOT/wifi_midi-launch.log" 2>&1 &
+fi
+```
+
+One order matters: a host only lists what is already in its tools tree, so
+**open WiFi MIDI once in Schwung** (step 1 above). That load is what creates the
+dAVEBOx link; from then on the module is in both hosts and each one starts the
+session for itself.
+
 ### Switching it off ends the session
 
 With no module on screen, nothing else would ever notice the switch, so the

@@ -114,8 +114,26 @@ PID_TEMPLATE = '/tmp/rtp_midi_bridge_{}.pid'
 # A module cannot see /tmp or /proc - the host's file API only reaches /data - so
 # ownership is also published where a module can read it: a heartbeat this
 # process rewrites while it holds the session. A stale file means a dead bridge.
-STATUS_PATH = '/data/UserData/schwung/config/wifi_midi_status.json'
+STATE_ROOT = '/data/UserData/schwung'
+# A Move can carry more than one Schwung tree: dAVEBOx SA, the standalone host,
+# ships its own, and its modules read the heartbeat from there. One session is
+# the device's, so the heartbeat is written to every tree that is present.
+HOST_ROOTS = (STATE_ROOT, '/data/UserData/daveboxSA')
+# The tree whose Config page belongs to the session being served: the host that
+# started it passes its own root, and its switch is the one that ends a session
+# nobody has a module open for.
+HOST_ROOT = (os.environ.get('WIFI_MIDI_ROOT') or '').rstrip('/') or STATE_ROOT
 HEARTBEAT_S = 10.0
+
+
+def host_roots():
+    """Every tree on this Move that can host a module, the installed one first."""
+    found = [root for root in HOST_ROOTS if os.path.isdir(os.path.join(root, 'shared'))]
+    return found or [STATE_ROOT]
+
+
+def status_paths():
+    return [os.path.join(root, 'config', 'wifi_midi_status.json') for root in host_roots()]
 
 
 def claim_instance(listen_port):
@@ -170,27 +188,30 @@ def release_instance(handle):
 def write_status(open_flag=False, peer=''):
     """Publish that this bridge is alive, and what its session is doing.
 
-    Replaced atomically, because a module may read it while it is written.
+    Replaced atomically, because a module may read it while it is written, and
+    in every tree: the module that reads it next may live in either host.
     """
     body = json.dumps({'pid': os.getpid(), 'ts': int(time.time()),
                        'open': bool(open_flag), 'peer': peer or ''})
-    try:
-        with open(STATUS_PATH + '.tmp', 'w') as handle:
-            handle.write(body)
-        os.replace(STATUS_PATH + '.tmp', STATUS_PATH)
-    except OSError:
-        pass
+    for path in status_paths():
+        try:
+            with open(path + '.tmp', 'w') as handle:
+                handle.write(body)
+            os.replace(path + '.tmp', path)
+        except OSError:
+            pass
 
 
 def clear_status():
-    """Withdraw the heartbeat, but only while it is still ours."""
-    try:
-        with open(STATUS_PATH) as handle:
-            if json.load(handle).get('pid') != os.getpid():
-                return
-        os.unlink(STATUS_PATH)
-    except (OSError, ValueError):
-        pass
+    """Withdraw the heartbeat, but only where it is still ours."""
+    for path in status_paths():
+        try:
+            with open(path) as handle:
+                if json.load(handle).get('pid') != os.getpid():
+                    continue
+            os.unlink(path)
+        except (OSError, ValueError):
+            pass
 
 
 ADVERTISE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -198,17 +219,21 @@ ADVERTISE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 IP_CHECK_S = 5.0
 
 
-SWITCH_SETTINGS = '/data/UserData/schwung/shadow_config.json'
-SWITCH_CONFIG = '/data/UserData/schwung/config/wifi_midi.json'
+# The switch of the host that started this session, and - because this module's
+# state does not multiply per host - the single config that names the peer.
+SWITCH_SETTINGS = os.path.join(HOST_ROOT, 'shadow_config.json')
+SWITCH_CONFIG = os.path.join(STATE_ROOT, 'config', 'wifi_midi.json')
 SWITCH_POLL_S = 2.0
 
 
 def switch_on():
     """The WiFi MIDI switch: True, False, or None when nothing says.
 
-    Schwung's Config page wins, then this module's own config file, exactly as
-    start.py reads them - so a Move that never touched the page behaves the same
-    way it did at boot. An unreadable config is not a reason to drop a session.
+    The running host's Config page wins, then this module's own config file,
+    exactly as start.py reads them - so a Move that never touched the page
+    behaves the same way it did at boot, and a standalone host (dAVEBOx SA)
+    reads its own page rather than the other tree's. An unreadable config is not
+    a reason to drop a session.
     """
     def load(path):
         try:

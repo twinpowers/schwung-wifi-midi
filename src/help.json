@@ -17,7 +17,9 @@
         "Opening this module publishes the daemon, the boot hook in",
         "schwung-entry.sh, the Network MIDI rows on the Config page",
         "and the chain effect. From the next boot the session runs",
-        "with no module open."
+        "with no module open.",
+        "A standalone host (dAVEBOx SA) has its own tree: it gets the",
+        "same rows, a link in its tools list and its own start hook."
       ]
     },
     {
