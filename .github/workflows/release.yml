@@ -26,6 +26,15 @@ jobs:
           fi
           echo "Version check passed: $TAG_VERSION"
 
+      # The library glue only exists on the Move (config files, popen, pid
+      # checks), so its harness runs it against fake host_* hooks. Cheap, and it
+      # catches the install/attach regressions that are painful to find there.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Test the shared library
+        run: bun tests/wifi_midi_harness.mjs src/wifi_midi.mjs
+
       # The Signal Chain effect is native and cross-built for the Move
       # (aarch64, glibc 2.35) in Docker. The runner is x86_64, so arm64 needs
       # binfmt registered first: without this, `docker run --platform

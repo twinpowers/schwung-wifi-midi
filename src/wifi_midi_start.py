@@ -26,6 +26,7 @@ BRIDGE = os.path.join(SCHWUNG, 'shared', 'wifi_midi', 'rtp_midi_bridge.py')
 SETTINGS = os.path.join(SCHWUNG, 'shadow_config.json')
 CONFIG = os.path.join(SCHWUNG, 'config', 'wifi_midi.json')
 SOCKET = '/tmp/schwung-wifi-midi.sock'
+STATUS = os.path.join(SCHWUNG, 'config', 'wifi_midi_status.json')
 LISTEN_PORT = 5006
 DEFAULT_PORT = 5004
 DEFAULT_NAME = 'Ableton-Move'
@@ -63,11 +64,42 @@ def session():
     return host, port, name or DEFAULT_NAME
 
 
+def running_bridge(pid):
+    """Whether pid is this bridge, judging by its command line.
+
+    A pid alone proves nothing: after a reboot the number a stale heartbeat
+    names usually belongs to something else entirely.
+    """
+    try:
+        with open('/proc/%d/cmdline' % int(pid), 'rb') as handle:
+            return b'rtp_midi_bridge.py' in handle.read()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def clear_stale_status():
+    """Drop a heartbeat left behind by a reboot or a crash.
+
+    Nothing is going to overwrite it: with the switch off no daemon starts, so
+    the module would keep reading a heartbeat that says a session is open when
+    none exists. Only a live bridge keeps its file.
+    """
+    status = load(STATUS)
+    if status.get('pid') and running_bridge(status['pid']):
+        return
+    try:
+        os.unlink(STATUS)
+    except OSError:
+        pass
+
+
 def main():
     if not os.path.exists(BRIDGE):
+        clear_stale_status()
         return 0  # no module has published the daemon yet
     wanted = session()
     if wanted is None:
+        clear_stale_status()
         return 0
     host, port, name = wanted
     command = [sys.executable, BRIDGE, '--client', SOCKET,

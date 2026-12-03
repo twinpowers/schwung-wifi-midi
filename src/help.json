@@ -31,6 +31,16 @@
       ]
     },
     {
+      "title": "Switching it off",
+      "lines": [
+        "Turning WiFi MIDI off ends a running session within a",
+        "couple of seconds, even with no module open: the daemon",
+        "sends BY to the peer, withdraws the Bonjour listing and",
+        "exits. Turning it back on does not start one by itself;",
+        "the next boot, or the next module that needs it, does."
+      ]
+    },
+    {
       "title": "The four tracks",
       "lines": [
         "A module never sees the notes a Move track plays, so add",
