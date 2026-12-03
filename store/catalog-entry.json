@@ -7,6 +7,11 @@
   "github_repo": "twinpowers/schwung-wifi-midi",
   "default_branch": "main",
   "asset_name": "wifi-midi-module.tar.gz",
-  "min_host_version": "1.9.5",
-  "tags": ["midi", "network", "rtp-midi", "apple-midi"]
+  "min_host_version": "1.8.0",
+  "tags": [
+    "midi",
+    "network",
+    "rtp-midi",
+    "apple-midi"
+  ]
 }
