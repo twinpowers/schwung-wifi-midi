@@ -51,6 +51,10 @@ function ensureMenu() {
 
 function draw() {
     ensureMenu();
+    /* Every view clears first: the shadow UI has no backbuffer for modules, so
+     * a redraw without this paints the new list over the old one and the screen
+     * turns into overlapping rows as soon as the jog moves. */
+    clear_screen();
     const top = menuStack.current();
     const footer = menuState.editing ? 'Jog:Change Clk:Save' : 'Jog:Scroll Clk:Edit';
 
