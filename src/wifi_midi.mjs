@@ -512,7 +512,9 @@ function heartbeat() {
         const pid = Math.round(Number(beat.pid));
         const ts = Math.round(Number(beat.ts));
         if (!Number.isFinite(pid) || pid <= 0 || !Number.isFinite(ts)) return null;
-        return { pid, ts, open: !!beat.open, peer: typeof beat.peer === 'string' ? beat.peer : '' };
+        return { pid, ts, open: !!beat.open,
+            peer: typeof beat.peer === 'string' ? beat.peer : '',
+            ip: typeof beat.ip === 'string' ? beat.ip : '' };
     } catch (e) {
         return null;
     }
@@ -759,8 +761,17 @@ export function detach() {
 /* --- status ---------------------------------------------------------------- */
 
 export function deviceIp() {
-    if (typeof host_get_device_ip !== 'function') return '';
-    try { return host_get_device_ip() || ''; } catch (e) { return ''; }
+    if (typeof host_get_device_ip === 'function') {
+        try {
+            const own = host_get_device_ip() || '';
+            if (own) return own;
+        } catch (e) { /* fall through to the session */ }
+    }
+    /* A standalone host (dAVEBOx SA) has no host_get_device_ip. The daemon
+     * advertises on an address it has to know anyway, so the heartbeat carries
+     * it - and it is the address a peer can actually reach. */
+    const beat = heartbeat();
+    return beat && beat.ip ? beat.ip : '';
 }
 
 export function statusText() {

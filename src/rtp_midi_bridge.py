@@ -185,14 +185,16 @@ def release_instance(handle):
         handle.close()  # dropping the lock is the release
 
 
-def write_status(open_flag=False, peer=''):
+def write_status(open_flag=False, peer='', ip=''):
     """Publish that this bridge is alive, and what its session is doing.
 
     Replaced atomically, because a module may read it while it is written, and
-    in every tree: the module that reads it next may live in either host.
+    in every tree: the module that reads it next may live in either host. The
+    address is here because a host without host_get_device_ip (dAVEBOx SA) has
+    no other way to show the Move's own IP.
     """
     body = json.dumps({'pid': os.getpid(), 'ts': int(time.time()),
-                       'open': bool(open_flag), 'peer': peer or ''})
+                       'open': bool(open_flag), 'peer': peer or '', 'ip': ip or ''})
     for path in status_paths():
         try:
             with open(path + '.tmp', 'w') as handle:
@@ -885,7 +887,7 @@ def main():
             peer = (responder.peer_ip if responder is not None and responder.peer_ip
                     else (sender.host or ''))
             write_status((responder is not None and responder.open) or sender.state == 'open',
-                         peer)
+                         peer, advertiser.ip if advertiser is not None else local_ip())
 
         # A short timeout keeps clock-sync replies prompt; Apple's driver is
         # sensitive to how quickly its sync packets are answered.

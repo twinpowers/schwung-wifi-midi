@@ -342,6 +342,18 @@ for (let i = 0; i < 31; i++) api.tick();
 check("the other tree's switch is not this host's setting", api.items()[0].readOnly !== true,
   JSON.stringify(api.items().map((r) => [r.label, !!r.readOnly])));
 
+/* dAVEBOx has no host_get_device_ip: the address the daemon advertises on is
+ * what the Move IP row shows there. */
+const savedDeviceIp = globalThis.host_get_device_ip;
+delete globalThis.host_get_device_ip;
+files.set(STATUS, JSON.stringify({
+  pid: 4242, ts: Math.floor(Date.now() / 1000), open: true, peer: '192.168.4.74', ip: '192.168.4.79'
+}));
+check('the Move IP comes from the heartbeat when the host has no device IP',
+  api.items().find((r) => r.label === 'Move IP').get() === '192.168.4.79',
+  JSON.stringify(api.items().map((r) => [r.label, r.get()])));
+globalThis.host_get_device_ip = savedDeviceIp;
+
 const spawnsBeforeDbx = popens.length;
 api.install(SOURCE);
 const dbxSchema = JSON.parse(files.get(DBX_SCHEMA));
@@ -371,7 +383,10 @@ check('and the stock boot script keeps exactly one',
 /* The session is the device's, so the heartbeat stays in the tree the module
  * was installed into and a module in the other tree reads the same one. */
 api.start();
-api.tick();
+/* Attach a fresh client: the one from before the tree switch is gone, and the
+ * new one has to carry the tree it ran in. start() clears the spawn backoff. */
+api.detach();
+api.start();
 check('the client carries the running host root',
   clients().pop().command.includes(`WIFI_MIDI_ROOT=${DBX}`), clients().pop().command);
 check('the shared heartbeat is what the standalone host reads',

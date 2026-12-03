@@ -71,7 +71,7 @@ peer.
 | `shared/wifi_midi/start.py` | the boot launcher |
 | `shared/wifi_midi.mjs` | module-side library (`wifiMidi.*`) |
 | `config/wifi_midi.json` | `enabled`, `host`, `port`, `name` |
-| `config/wifi_midi_status.json` | the daemon's heartbeat: pid, time, session state, peer |
+| `config/wifi_midi_status.json` | the daemon's heartbeat: pid, time, session state, peer, our IP |
 | `wifi_midi-boot.log` | one line per boot where the session started |
 | `/tmp/schwung-wifi-midi.sock` | where modules post MIDI, `hex\n` per line |
 
