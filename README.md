@@ -130,6 +130,14 @@ dropped. Leave one connection in place rather than reconnecting repeatedly:
 Apple's driver keeps a participant per peer and can ignore a new one from the
 same device until the previous entry expires.
 
+## Where it has to live
+
+`ui.js` imports the library from its own directory, as every schwung module
+imports its own helpers (an absolute path is the only kind the module loader
+resolves). So the package must sit at `modules/tools/wifi-midi` — the release
+feed says so with `install_path`, and `scripts/install.sh` uses that path.
+Installed anywhere else, the module fails to load rather than half-working.
+
 ## Repository layout
 
 ```

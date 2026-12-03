@@ -66,8 +66,11 @@ jobs:
       - name: Commit release.json
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          # Save install_path before switching branches
+          # ui.js imports its own library by absolute path (every schwung module
+          # does), so the package has to land where that path points. The feed
+          # says so explicitly rather than trusting the store to derive it.
           INSTALL_PATH=$(jq -r '.install_path // empty' release.json 2>/dev/null || echo "")
+          INSTALL_PATH="${INSTALL_PATH:-modules/tools/wifi-midi}"
 
           git fetch origin main
           git checkout -f main
