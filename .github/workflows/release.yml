@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify version match
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          MODULE_VERSION=$(grep '"version"' src/module.json | head -1 | sed 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+          if [ "$TAG_VERSION" != "$MODULE_VERSION" ]; then
+            echo "ERROR: Tag version ($TAG_VERSION) does not match module.json version ($MODULE_VERSION)"
+            echo "Please update src/module.json to version $TAG_VERSION before tagging."
+            exit 1
+          fi
+          echo "Version check passed: $TAG_VERSION"
+
+      # The Signal Chain effect is native and cross-built for the Move
+      # (aarch64, glibc 2.35) in Docker. The runner is x86_64, so arm64 needs
+      # binfmt registered first: without this, `docker run --platform
+      # linux/arm64` fails with "exec format error" and no release is produced.
+      - name: Enable arm64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build
+        run: |
+          sh ./scripts/build.sh
+
+      # A release that packages an x86_64 dsp.so installs fine and then does
+      # nothing on the Move, so check the architecture and the layout here
+      # rather than after publishing.
+      - name: Verify the chain effect is aarch64
+        run: |
+          set -e
+          file dist/wifi-midi/midi_fx/wifi-midi/dsp.so | tee /tmp/dsp.txt
+          grep -q 'ARM aarch64' /tmp/dsp.txt \
+            || { echo 'ERROR: dsp.so is not an aarch64 build'; exit 1; }
+          tar -tzf dist/wifi-midi-module.tar.gz > /tmp/pkg.txt
+          sort /tmp/pkg.txt
+          for f in wifi-midi/ui.js wifi-midi/rtp_midi_bridge.py \
+                   wifi-midi/midi_fx/wifi-midi/dsp.so; do
+            grep -qx "$f" /tmp/pkg.txt \
+              || { echo "ERROR: the tarball does not carry $f"; exit 1; }
+          done
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: dist/wifi-midi-module.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit release.json
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # Save install_path before switching branches
+          INSTALL_PATH=$(jq -r '.install_path // empty' release.json 2>/dev/null || echo "")
+
+          git fetch origin main
+          git checkout -f main
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Recreate release.json on main
+          if [ -n "$INSTALL_PATH" ]; then
+            cat > release.json << EOF
+          {
+            "version": "${VERSION}",
+            "download_url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/wifi-midi-module.tar.gz",
+            "install_path": "${INSTALL_PATH}"
+          }
+          EOF
+          else
+            cat > release.json << EOF
+          {
+            "version": "${VERSION}",
+            "download_url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/wifi-midi-module.tar.gz"
+          }
+          EOF
+          fi
+
+          git add release.json
+          git commit -m "chore: update release.json for ${{ github.ref_name }}" || echo "No changes to commit"
+          git push origin main

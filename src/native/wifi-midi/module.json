@@ -1,0 +1,63 @@
+{
+  "id": "wifi-midi",
+  "name": "WiFi MIDI",
+  "abbrev": "WIFI",
+  "version": "0.1.1",
+  "description": "Sends the slot's MIDI, after any MIDI FX before it, to the Move's shared RTP-MIDI session",
+  "author": "chaolue",
+  "license": "MIT",
+  "component_type": "midi_fx",
+  "capabilities": {
+    "chainable": true,
+    "component_type": "midi_fx",
+    "ui_hierarchy": {
+      "levels": {
+        "root": {
+          "name": "WiFi MIDI",
+          "params": [
+            {
+              "key": "enabled",
+              "short_name": "Send",
+              "name": "Send",
+              "type": "enum",
+              "options": ["Off", "On"],
+              "options_as_string": true,
+              "default": 1
+            },
+            {
+              "key": "sent",
+              "short_name": "Sent",
+              "name": "Sent",
+              "type": "int",
+              "min": 0,
+              "max": 999999,
+              "default": 0,
+              "step": 1
+            },
+            {
+              "key": "failed",
+              "short_name": "NoPeer",
+              "name": "No Peer",
+              "type": "int",
+              "min": 0,
+              "max": 999999,
+              "default": 0,
+              "step": 1
+            },
+            {
+              "key": "reset",
+              "short_name": "Reset",
+              "name": "Reset",
+              "type": "int",
+              "min": 0,
+              "max": 1,
+              "default": 0,
+              "step": 1
+            }
+          ],
+          "knobs": ["enabled", "sent", "failed", "reset"]
+        }
+      }
+    }
+  }
+}

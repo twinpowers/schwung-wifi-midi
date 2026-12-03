@@ -1,0 +1,19 @@
+{
+  "id": "wifi-midi",
+  "name": "WiFi MIDI",
+  "abbrev": "WIFI",
+  "version": "0.1.0",
+  "description": "One RTP-MIDI (AppleMIDI) session for the whole Move: publishes \"Ableton-Move\" over Bonjour, keeps the peer connected with no module open, and sends the Signal Chain tracks through its native MIDI FX.",
+  "author": "chaolue",
+  "ui": "ui.js",
+  "api_version": 1,
+  "component_type": "tool",
+  "tool_config": {
+    "interactive": true,
+    "skip_file_browser": true,
+    "overtake": true
+  },
+  "capabilities": {
+    "suspend_keeps_js": true
+  }
+}

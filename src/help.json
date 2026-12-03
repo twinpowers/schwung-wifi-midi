@@ -1,0 +1,43 @@
+{
+  "title": "WiFi MIDI",
+  "sections": [
+    {
+      "title": "What it is",
+      "lines": [
+        "One RTP-MIDI (AppleMIDI) session that belongs to the Move.",
+        "A daemon in schwung/shared owns the port, the session and",
+        "the Bonjour listing, so the peer stays connected when a",
+        "module closes. The Signal Chain tracks send through the",
+        "WiFi MIDI MIDI FX, which posts to the same session."
+      ]
+    },
+    {
+      "title": "First load",
+      "lines": [
+        "Opening this module publishes the daemon, the boot hook in",
+        "schwung-entry.sh, the Network MIDI rows on the Config page",
+        "and the chain effect. From the next boot the session runs",
+        "with no module open."
+      ]
+    },
+    {
+      "title": "This page",
+      "lines": [
+        "WiFi MIDI   switch the session on or off",
+        "Peer Port   port the peer connects to (default 5004)",
+        "Host        peer IP, only for software that cannot",
+        "            connect itself; leave empty otherwise",
+        "Status      what the daemon is doing right now"
+      ]
+    },
+    {
+      "title": "The four tracks",
+      "lines": [
+        "A module never sees the notes a Move track plays, so add",
+        "WiFi MIDI as a MIDI FX in each chain slot you want sent.",
+        "A slot takes up to two MIDI FX; all four slots are set",
+        "separately."
+      ]
+    }
+  ]
+}

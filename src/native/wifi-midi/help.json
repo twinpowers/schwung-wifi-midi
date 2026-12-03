@@ -1,0 +1,27 @@
+{
+  "title": "WiFi MIDI",
+  "sections": [
+    {
+      "title": "What it does",
+      "lines": [
+        "Sends the notes this slot plays to the Move's WiFi MIDI session,",
+        "the same one the WiFi page and the other modules use.",
+        "Put it after your other MIDI FX to send what the synth plays;",
+        "put it first to send the raw notes.",
+        "The slot keeps playing: this taps the MIDI, it does not swallow it."
+      ]
+    },
+    {
+      "title": "Send",
+      "lines": ["On or Off for this slot only. Off stops sending, not playing."]
+    },
+    {
+      "title": "Sent / No Peer",
+      "lines": [
+        "Sent counts messages handed to the session.",
+        "No Peer counts messages with no session running - the peer is",
+        "off, the WiFi page is Off, or the daemon has not started."
+      ]
+    }
+  ]
+}
