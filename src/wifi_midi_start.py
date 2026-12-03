@@ -187,7 +187,9 @@ def main():
         if tree == SCHWUNG or not os.path.isdir(os.path.join(tree, 'shared')):
             continue
         note = provision(SCHWUNG, tree)
-        if note:
+        # Quiet on a settled install: this runs on every boot, and a line per
+        # boot about nothing is how a log stops being read.
+        if any(not item.endswith('present') for item in note):
             print('wifi midi: %s %s' % (tree, ' '.join(note)), file=sys.stderr)
     wanted = session()
     if wanted is None:

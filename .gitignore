@@ -1,6 +1,10 @@
 # Build outputs
 dist/
 
+# Python caches (the daemon is run straight from the tree)
+__pycache__/
+*.pyc
+
 # macOS
 .DS_Store
 

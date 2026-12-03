@@ -8,6 +8,11 @@
  * leaves closes its client, the next one posts to the same socket, and hosts
  * like AUM keep their selection checked and their notes flowing.
  *
+ * The daemon, the socket and the config belong to the Move and live in the tree
+ * this module was installed into; only what a host owns (its tools list, its
+ * Config page, its launcher) is installed into every tree that is present. See
+ * hostRoots() for why there is more than one.
+ *
  * A module adding WiFi MIDI needs three things:
  *
  *     import * as wifiMidi from '<module dir>/wifi_midi.mjs';
@@ -182,11 +187,12 @@ function logLine(text) {
  * missing binding is otherwise indistinguishable from a session that is simply
  * not up yet. */
 function capsText() {
+    const ip = deviceIp();
     return 'caps popen=' + (typeof std.popen === 'function' ? 'yes' : 'NO')
         + ' sh=' + (typeof host_system_cmd === 'function' ? 'yes' : 'NO')
         + ' rw=' + (typeof host_read_file === 'function' ? 'yes' : 'NO')
         + '/' + (typeof host_write_file === 'function' ? 'yes' : 'NO')
-        + ' ip=' + (deviceIp() ? deviceIp() : 'none');
+        + ' ip=' + (ip || 'none');
 }
 
 /* --- config ---------------------------------------------------------------- */

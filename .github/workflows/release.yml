@@ -59,7 +59,11 @@ jobs:
             || { echo 'ERROR: dsp.so is not an aarch64 build'; exit 1; }
           tar -tzf dist/wifi-midi-module.tar.gz > /tmp/pkg.txt
           sort /tmp/pkg.txt
+          # standalone-hook.sh and start.py are what a standalone host
+          # (dAVEBOx SA) runs: a package without them installs and then never
+          # starts a session there, so the release refuses to ship without them.
           for f in wifi-midi/ui.js wifi-midi/rtp_midi_bridge.py \
+                   wifi-midi/wifi_midi_start.py wifi-midi/standalone-hook.sh \
                    wifi-midi/midi_fx/wifi-midi/dsp.so; do
             grep -qx "$f" /tmp/pkg.txt \
               || { echo "ERROR: the tarball does not carry $f"; exit 1; }
