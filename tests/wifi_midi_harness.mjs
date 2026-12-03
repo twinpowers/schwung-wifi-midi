@@ -89,10 +89,13 @@ const SOURCE = '/data/UserData/schwung/modules/tools/wifi-midi';
 const SHARED = '/data/UserData/schwung/shared/wifi_midi';
 const LIB_LOG = '/data/UserData/schwung/config/wifi_midi.log';
 
-/* What the module directory ships, as far as the library is concerned. */
+/* What the module directory ships, as far as the library is concerned. The
+ * launcher hook is the real file: the checks below run it. */
 for (const name of ['rtp_midi_bridge.py', 'mdns_advertise.py', 'wifi_midi_start.py', 'wifi_midi.mjs']) {
   files.set(`${SOURCE}/${name}`, `# ${name} source\n`);
 }
+const HOOK_SOURCE = await Bun.file(new URL('../src/standalone-hook.sh', import.meta.url)).text();
+files.set(`${SOURCE}/standalone-hook.sh`, HOOK_SOURCE);
 for (const name of ['dsp.so', 'module.json', 'help.json']) {
   files.set(`${SOURCE}/midi_fx/wifi-midi/${name}`, `# ${name}\n`);
 }
@@ -112,8 +115,10 @@ check('install publishes the bridge', files.get(`${SHARED}/rtp_midi_bridge.py`) 
 check('install publishes the advertiser and the library',
   files.has(`${SHARED}/mdns_advertise.py`) && files.has('/data/UserData/schwung/shared/wifi_midi.mjs'));
 const firstLog = files.get(LIB_LOG) || '';
-check('the library log is written through the file API', firstLog.includes('install 4/4'), JSON.stringify(firstLog));
+check('the library log is written through the file API', firstLog.includes('install 5/5'), JSON.stringify(firstLog));
 check('install publishes the boot launcher next to the daemon', files.has(`${SHARED}/start.py`), JSON.stringify([...files.keys()]));
+check('install publishes the launcher hook with the daemon',
+  files.get(`${SHARED}/standalone-hook.sh`) === HOOK_SOURCE, JSON.stringify([...files.keys()]));
 check('install copies the chain effect into the chain tree',
   popens.some((p) => String(p.command).includes('midi_fx/wifi-midi')),
   JSON.stringify(popens.map((p) => p.command)));
@@ -329,8 +334,11 @@ const DBX_LAUNCH = `${DBX}/launch-standalone.sh`;
 const DBX_LAUNCH_ORIGINAL = '#!/bin/bash\nBINARY="$1"\nif [ -z "$BINARY" ]; then\n    exit 1\nfi\n\n'
   + "setsid bash -c 'echo \"$BINARY\"' _ \"$BINARY\" &\n";
 
+const STOCK_LAUNCH = '/data/UserData/schwung/launch-standalone.sh';
+
 files.set(DBX_SCHEMA, '[]');
 files.set(DBX_LAUNCH, DBX_LAUNCH_ORIGINAL);
+files.set(STOCK_LAUNCH, DBX_LAUNCH_ORIGINAL);
 env.DBX_DIR = DBX;
 files.set('/data/UserData/schwung/shadow_config.json', JSON.stringify({ wifi_midi_enabled: true, wifi_midi_port: 5004 }));
 
@@ -368,10 +376,28 @@ check('the chain effect is published into the standalone chain tree',
     && p.command.includes('cp -f')),
   JSON.stringify(popens.slice(spawnsBeforeDbx).map((p) => p.command)));
 const dbxLaunch = files.get(DBX_LAUNCH) || '';
-check('the standalone launcher starts the session',
-  dbxLaunch.includes(`WIFI_MIDI_ROOT="${DBX}"`) && dbxLaunch.includes('wifi_midi/start.py'), dbxLaunch);
+/* The inserted block, so the checks below can run the text that ships. */
+const hookText = (script) => script.slice(script.indexOf('# Shared WiFi MIDI'),
+  script.indexOf("setsid bash -c '"));
+const hookRoot = (script, bin) => Bun.spawnSync(['/bin/sh', '-c',
+  hookText(script) + '\nprintf "%s\\n" "$WIFI_MIDI_ROOT"\n', '_', bin]).stdout.toString().trim();
+
+check('the standalone launcher starts the session', dbxLaunch.includes('wifi_midi/start.py'), dbxLaunch);
 check('the launch hook runs before the launcher detaches',
   dbxLaunch.indexOf('wifi_midi/start.py') < dbxLaunch.indexOf("setsid bash -c '"), dbxLaunch);
+check('both trees get the same hook, because the launcher is shared',
+  hookText(files.get(STOCK_LAUNCH)) === hookText(dbxLaunch), hookText(dbxLaunch));
+check('the hook takes its tree from the binary being launched',
+  hookRoot(dbxLaunch, `${DBX}/standalone`) === DBX, hookRoot(dbxLaunch, `${DBX}/standalone`));
+check('a stock binary gets the stock tree',
+  hookRoot(dbxLaunch, '/data/UserData/schwung/modules/tools/davebox-sa/standalone') === '/data/UserData/schwung',
+  hookRoot(dbxLaunch, '/data/UserData/schwung/modules/tools/davebox-sa/standalone'));
+check("a binary under neither tree belongs to the daemon's own tree",
+  hookRoot(dbxLaunch, '/data/UserData/RemoteFM1/standalone') === '/data/UserData/schwung',
+  hookRoot(dbxLaunch, '/data/UserData/RemoteFM1/standalone'));
+check('the hook assigns the tree only from the launched binary',
+  !/^WIFI_MIDI_ROOT="/m.test(hookText(dbxLaunch)) && hookText(dbxLaunch).includes('WIFI_MIDI_BIN'),
+  hookText(dbxLaunch));
 check('the standalone launcher is backed up first',
   files.get(`${DBX_LAUNCH}.bak`) === DBX_LAUNCH_ORIGINAL, files.get(`${DBX_LAUNCH}.bak`));
 api.install(SOURCE);

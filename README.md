@@ -29,7 +29,7 @@ module cannot write into Schwung's trees until it runs. So:
    publishes the daemon into `shared/wifi_midi/`, copies the chain effect into
    `modules/midi_fx/wifi-midi/`, adds the boot hook to `schwung-entry.sh`, and
    puts the **Network MIDI** group on the Config page. The module's log says
-   what happened: `chain=ok boot=added`.
+   what happened: `chain=ok listed=self,linked boot=present/added`.
 2. **Switch WiFi MIDI on.** Config page → **Network MIDI** → **WiFi MIDI**. It
    ships **off**, so nothing listens or advertises until this is on; **Peer
    Port** defaults to 5004.
@@ -68,7 +68,8 @@ peer.
 |------|---------|
 | `shared/wifi_midi/rtp_midi_bridge.py` | the daemon, and its `--client` mode |
 | `shared/wifi_midi/mdns_advertise.py` | the Bonjour record, run by the daemon |
-| `shared/wifi_midi/start.py` | the boot launcher |
+| `shared/wifi_midi/start.py` | the boot launcher, and what provisions the other tree |
+| `shared/wifi_midi/standalone-hook.sh` | the launcher hook both trees insert |
 | `shared/wifi_midi.mjs` | module-side library (`wifiMidi.*`) |
 | `config/wifi_midi.json` | `enabled`, `host`, `port`, `name` |
 | `config/wifi_midi_status.json` | the daemon's heartbeat: pid, time, session state, peer, our IP |
@@ -121,20 +122,53 @@ the host that is running — and the client carries its tree with it
 (`WIFI_MIDI_ROOT`), so the daemon polls the page the user can actually see.
 
 There is no boot script to hook in a standalone host, so the hook goes into the
-launcher its sessions start through, at top level, before it detaches:
+launcher its sessions start through, at top level, before it detaches. The
+launcher is shared — stock runs it to start dAVEBOx as well — so the block ships
+as one file (`src/standalone-hook.sh`, installed next to the daemon) and **reads
+the tree from the binary it was asked to launch**, not from the script it sits
+in:
 
 ```sh
-WIFI_MIDI_ROOT="/data/UserData/daveboxSA"
+WIFI_MIDI_BIN="${1:-}"
+case "$WIFI_MIDI_BIN" in
+    /data/UserData/daveboxSA/*) WIFI_MIDI_ROOT="/data/UserData/daveboxSA" ;;
+    *)                          WIFI_MIDI_ROOT="/data/UserData/schwung" ;;
+esac
 WIFI_MIDI_START="/data/UserData/schwung/shared/wifi_midi/start.py"
 if [ -f "$WIFI_MIDI_START" ]; then
-    WIFI_MIDI_ROOT="$WIFI_MIDI_ROOT" /usr/bin/python3 "$WIFI_MIDI_START" >>"$WIFI_MIDI_ROOT/wifi_midi-launch.log" 2>&1 &
+    WIFI_MIDI_ROOT="$WIFI_MIDI_ROOT" /usr/bin/python3 "$WIFI_MIDI_START" >>"/data/UserData/schwung/wifi_midi-launch.log" 2>&1 &
 fi
 ```
 
-One order matters: a host only lists what is already in its tools tree, so
-**open WiFi MIDI once in Schwung** (step 1 above). That load is what creates the
-dAVEBOx link; from then on the module is in both hosts and each one starts the
-session for itself.
+#### What a fresh store install needs
+
+A store install cannot set dAVEBOx up by itself. Verified on a Move:
+
+- the store unpacks into `/data/UserData/schwung/modules/…` even when it runs
+  inside dAVEBOx — both trees ship the same `store_utils.mjs`, and it pins
+  `MODULES_DIR` to the stock path;
+- dAVEBOx lists only `daveboxSA/modules/tools/`, whose entries are symlinks its
+  own `layout-install.sh` makes when dAVEBOx itself is installed or updated, not
+  on every launch (`bootstrap.sh` keeps an existing install as it is);
+- `post_install` in `release.json` is parsed by the store and then never run —
+  not by `store_utils.mjs`, not by the host, not by `schwung-manager`.
+
+So the entry has to be made by something that runs without the module being
+opened, and that is `start.py`, the boot launcher: on every boot it now
+provisions each other tree first — the tools link and the launcher hook — and
+only then looks at the switch. The sequence is:
+
+1. install from the store, in either host → files land in the stock tree;
+2. the next stock boot → `start.py` links the module into dAVEBOx and hooks
+   that launcher;
+3. open dAVEBOx → the tool is in the list, and its start hook brings the session
+   up with it.
+
+The one gap: that boot hook is written by `install()` when the module is opened.
+On a Move that has never run it, the module shows up after one load in either
+host, or after a dAVEBOx install/update (whose layout relinks stock's tools).
+Once the hook is in place, no module has to be opened for the other tree to be
+set up — it heals itself on every boot after that.
 
 ### Switching it off ends the session
 

@@ -383,20 +383,22 @@ function bootHookBlock() {
         + 'fi\n\n';
 }
 
-/* The same start for a standalone host: it boots its own tree, so the hook
- * above never runs. It goes in at top level, before the launcher detaches, and
- * names the tree whose switch it reads. */
-function launchHookBlock(root) {
-    return '# Shared WiFi MIDI session: a standalone host runs its own tree and never\n'
-        + '# executes schwung-entry.sh, so the device session is started here\n'
-        + '# instead. It reads the switch of the tree below, does nothing when WiFi\n'
-        + '# MIDI is off, and only starts a daemon when none answers.\n'
-        + `WIFI_MIDI_ROOT="${root}"\n`
-        + `WIFI_MIDI_START="${START_PY}"\n`
-        + 'if [ -f "$WIFI_MIDI_START" ]; then\n'
-        + '    WIFI_MIDI_ROOT="$WIFI_MIDI_ROOT" /usr/bin/python3 "$WIFI_MIDI_START" '
-        + '>>"$WIFI_MIDI_ROOT/wifi_midi-launch.log" 2>&1 &\n'
-        + 'fi\n\n';
+/* The same start for a standalone host, which boots its own tree and never runs
+ * the hook above. The block ships as its own file because it is identical in
+ * every tree - the launcher derives the tree from the binary it launches, so
+ * one copy serves both - and because start.py inserts the very same file at
+ * boot, without a module ever loading. */
+const HOOK_FILE = 'standalone-hook.sh';
+
+function launchHookBlock(sourceDir) {
+    if (typeof host_read_file !== 'function') return '';
+    try {
+        const body = host_read_file(sourceDir + '/' + HOOK_FILE);
+        if (typeof body !== 'string' || !body.trim()) return '';
+        return body.replace(/\s*$/, '') + '\n\n';
+    } catch (e) {
+        return '';
+    }
 }
 
 /* Add the hook to Schwung's boot script. Idempotent by the marker, and it
@@ -427,7 +429,7 @@ function ensureEntryHook(root) {
 }
 
 /* The standalone host's only hook: the launcher its sessions start through. */
-function ensureLaunchHook(root) {
+function ensureLaunchHook(sourceDir, root) {
     const scriptPath = root + LAUNCH_NAME;
     if (typeof host_read_file !== 'function' || typeof host_write_file !== 'function') return 'no file api';
     let script = '';
@@ -436,13 +438,15 @@ function ensureLaunchHook(root) {
     if (script.indexOf(ENTRY_MARK) >= 0) return 'present';
     const anchor = script.lastIndexOf(LAUNCH_ANCHOR);
     if (anchor < 0) return 'no launch anchor';
+    const block = launchHookBlock(sourceDir);
+    if (!block) return 'no hook file';
     try {
         const backup = scriptPath + '.bak';
         if (typeof host_file_exists === 'function' && !host_file_exists(backup)) {
             host_write_file(backup, script);
         }
     } catch (e) { /* the hook matters more than the backup */ }
-    const patched = script.slice(0, anchor) + launchHookBlock(root) + script.slice(anchor);
+    const patched = script.slice(0, anchor) + block + script.slice(anchor);
     try {
         return host_write_file(scriptPath, patched) ? 'added' : 'write failed';
     } catch (e) {
@@ -464,6 +468,7 @@ export function install(sourceDir) {
         publishFile(sourceDir + '/rtp_midi_bridge.py', BRIDGE_PY),
         publishFile(sourceDir + '/mdns_advertise.py', ADVERTISE_PY),
         publishFile(sourceDir + '/wifi_midi_start.py', START_PY),
+        publishFile(sourceDir + '/' + HOOK_FILE, SHARED_DIR + '/' + HOOK_FILE),
         publishFile(sourceDir + '/wifi_midi.mjs', SHARED_JS)
     ];
     /* The tag says which build the module host actually loaded: a host that
@@ -474,8 +479,8 @@ export function install(sourceDir) {
      * chain of every host has its own tree. */
     const chain = roots.map((root) => publishChainFx(sourceDir, root)).join(',');
     const listed = roots.map((root) => ensureToolLink(root, sourceDir)).join(',');
-    const boot = roots.map((root) => ensureEntryHook(root) + '/' + ensureLaunchHook(root)).join(',');
-    logLine(`install ${copied.filter(Boolean).length}/4 ${BUILD_TAG} ${capsText()} roots=${roots.length}`
+    const boot = roots.map((root) => ensureEntryHook(root) + '/' + ensureLaunchHook(sourceDir, root)).join(',');
+    logLine(`install ${copied.filter(Boolean).length}/${copied.length} ${BUILD_TAG} ${capsText()} roots=${roots.length}`
         + ` schema=${schemas} chain=${chain} listed=${listed} boot=${boot}`);
     logLine(beatText());
     return copied.every(Boolean);

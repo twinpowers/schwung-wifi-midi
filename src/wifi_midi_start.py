@@ -22,6 +22,7 @@ probes the socket first and only starts a daemon when none answers.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -38,6 +39,12 @@ SOCKET = '/tmp/schwung-wifi-midi.sock'
 # Every tree on the Move gets the heartbeat, so a stale one is cleared from all
 # of them when the session is off.
 HOST_ROOTS = (SCHWUNG, '/data/UserData/daveboxSA')
+# The launcher hook, shared with the module side: one copy, inserted into every
+# tree's launch-standalone.sh, reading the tree from the binary it launches.
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'standalone-hook.sh')
+LAUNCHER = 'launch-standalone.sh'
+LAUNCH_ANCHOR = "setsid bash -c '"
+HOOK_MARK = 'wifi_midi/start.py'
 LISTEN_PORT = 5006
 DEFAULT_PORT = 5004
 DEFAULT_NAME = 'Ableton-Move'
@@ -110,10 +117,78 @@ def clear_stale_status():
             pass
 
 
+def ensure_launcher_hook(path):
+    """Put the shared start hook into a tree's standalone launcher, once."""
+    if not os.path.isfile(path) or not os.path.isfile(HOOK):
+        return 'no launcher'
+    try:
+        with open(path) as handle:
+            script = handle.read()
+    except OSError:
+        return 'unreadable'
+    if HOOK_MARK in script:
+        return 'present'
+    anchor = script.rfind(LAUNCH_ANCHOR)
+    if anchor < 0:
+        return 'no anchor'
+    try:
+        with open(HOOK) as handle:
+            block = handle.read()
+    except OSError:
+        return 'no hook file'
+    try:
+        if not os.path.exists(path + '.bak'):
+            shutil.copyfile(path, path + '.bak')
+    except OSError:
+        pass  # the hook matters more than the backup
+    try:
+        with open(path, 'w') as handle:
+            handle.write(script[:anchor] + block + '\n' + script[anchor:])
+    except OSError:
+        return 'write failed'
+    return 'added'
+
+
+def provision(state_root=SCHWUNG, host_root=ROOT):
+    """Make this module visible, and its session started, in another tree.
+
+    A store install always unpacks into the stock tree - the store's module
+    directory is that one even when it runs inside a standalone host - while a
+    host lists the module only if it is in its own modules/tools. So a host that
+    is not ours gets a link to the module here, plus the launcher hook that
+    starts the session for it. Both are what install() does; this runs at boot,
+    when no module is loaded, so the module turns up in the other host without
+    anyone opening it first, and a host update that replaces its launcher gets
+    the hook back on the next boot.
+    """
+    if not state_root or not host_root or host_root == state_root:
+        return []
+    done = []
+    module = os.path.join(state_root, 'modules', 'tools', 'wifi-midi')
+    link = os.path.join(host_root, 'modules', 'tools', 'wifi-midi')
+    if os.path.isdir(os.path.join(host_root, 'modules')) and not os.path.exists(link):
+        try:
+            os.symlink(module, link)
+            done.append('listed')
+        except OSError:
+            done.append('link failed')
+    done.append('launcher=' + ensure_launcher_hook(os.path.join(host_root, LAUNCHER)))
+    return done
+
+
 def main():
     if not os.path.exists(BRIDGE):
         clear_stale_status()
         return 0  # no module has published the daemon yet
+
+    # Every other host on the Move: whoever is not running right now cannot do
+    # this for itself, and no module has to be opened for it to happen.
+    for tree in HOST_ROOTS:
+        if tree == SCHWUNG or not os.path.isdir(os.path.join(tree, 'shared')):
+            continue
+        note = provision(SCHWUNG, tree)
+        if note:
+            print('wifi midi: %s %s' % (tree, ' '.join(note)), file=sys.stderr)
     wanted = session()
     if wanted is None:
         clear_stale_status()

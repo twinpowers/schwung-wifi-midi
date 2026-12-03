@@ -25,6 +25,7 @@ cp src/wifi_midi.mjs dist/wifi-midi/
 cp src/rtp_midi_bridge.py dist/wifi-midi/
 cp src/mdns_advertise.py dist/wifi-midi/
 cp src/wifi_midi_start.py dist/wifi-midi/
+cp src/standalone-hook.sh dist/wifi-midi/
 
 # The chain effect ships inside this package; install() copies it into
 # modules/midi_fx/ on the device, which is where the chain looks for a MIDI FX.
