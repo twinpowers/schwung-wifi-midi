@@ -155,8 +155,8 @@ Installed anywhere else, the module fails to load rather than half-working.
 src/                 the module: page, shared library, daemon, launcher
 src/native/wifi-midi build + C source of the chain effect
 scripts/             build and install
-control-module/      the Custom MIDI Control takeover module, staged for its
-                     own repository; not part of this package
+store/               the module-catalog entry this repo is published under
+release.json         what the Schwung store reads to find the latest package
 ```
 
 ## Other modules

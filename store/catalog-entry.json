@@ -1,0 +1,12 @@
+{
+  "id": "wifi-midi",
+  "name": "WiFi MIDI",
+  "description": "One RTP-MIDI (AppleMIDI) session for the whole Move: publishes Ableton-Move over Bonjour, keeps the peer connected with no module open, and sends the four Signal Chain tracks through its native MIDI FX",
+  "author": "twinpowers",
+  "component_type": "tool",
+  "github_repo": "twinpowers/schwung-wifi-midi",
+  "default_branch": "main",
+  "asset_name": "wifi-midi-module.tar.gz",
+  "min_host_version": "1.9.5",
+  "tags": ["midi", "network", "rtp-midi", "apple-midi"]
+}

@@ -1,0 +1,5 @@
+{
+  "version": "0.1.0",
+  "download_url": "https://github.com/twinpowers/schwung-wifi-midi/releases/download/v0.1.0/wifi-midi-module.tar.gz",
+  "install_path": "modules/tools/wifi-midi"
+}

@@ -4,7 +4,7 @@
   "abbrev": "WIFI",
   "version": "0.1.1",
   "description": "Sends the slot's MIDI, after any MIDI FX before it, to the Move's shared RTP-MIDI session",
-  "author": "chaolue",
+  "author": "twinpowers",
   "license": "MIT",
   "component_type": "midi_fx",
   "capabilities": {
